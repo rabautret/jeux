@@ -137,7 +137,7 @@ Reussite:'data:audio/mpeg;base64,//vQxAAAJq2lGbT8gAatPOXTO8AAIZAUAAAASbgOQHIJoQg
 <script>
 {
 'use strict';
-const VER='v1.6',$=i=>document.getElementById(i),PI=Math.PI,TAU=PI*2,D2R=PI/180;
+const VER='v1.7',$=i=>document.getElementById(i),PI=Math.PI,TAU=PI*2,D2R=PI/180;
 const clamp=(x,a,b)=>x<a?a:x>b?b:x,lerp=(a,b,t)=>a+(b-a)*t,smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t)};
 const rnd=(a,b)=>a+Math.random()*(b-a),gauss=()=>(Math.random()+Math.random()+Math.random()+Math.random()-2)*.866*1.7;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -612,12 +612,19 @@ function confetti(){confT=6;conf.visible=true;cf.forEach(o=>{o.p.set(rnd(-3,3),r
 /* ================= SON =================
    Seulement trois sons, intégrés plus haut dans window.MP3 :
    Avantlelancer.mp3 (une fois avant chaque essai), Echec.mp3, Reussite.mp3. Aucun autre son. */
-const SND={};for(const n of['Avantlelancer','Echec','Reussite']){const a=new Audio();a.preload='auto';a.src=MP3[n];SND[n]=a}const VOL={Avantlelancer:1,Echec:.9,Reussite:.6};
-let unl=false,fadeI=0;
-function audio(){if(unl)return;unl=true;for(const k in SND){const a=SND[k];a.muted=true;const p=a.play();p&&p.then(()=>{if(a.muted){a.pause();a.currentTime=0;a.muted=false}}).catch(()=>{a.muted=false})}}
-function hush(){clearInterval(fadeI);for(const k in SND){const a=SND[k];a.pause();try{a.currentTime=0}catch(e){}a.volume=1}}
-function play(k){hush();if(!S.snd)return;const a=SND[k];a.muted=false;a.volume=VOL[k];const p=a.play();p&&p.catch(()=>{});window.__snd=(window.__snd||[]).concat(k)}
-function fade(){const a=SND.Avantlelancer;clearInterval(fadeI);if(a.paused)return;let n=10;fadeI=setInterval(()=>{if(--n>0)a.volume=n/10;else{clearInterval(fadeI);a.pause();a.volume=1}},40)}
+/* DEB : le début presque muet du fichier est sauté. VOL : niveaux rapprochés.
+   Web Audio : une fois débloqué par un toucher, le téléphone accepte de jouer un son à tout moment
+   (après l'annonce, à l'atterrissage du disque…), ce que la balise audio refuse sur iPhone. */
+const DEB={Avantlelancer:1},VOL={Avantlelancer:1.9,Echec:.9,Reussite:.6},BUF={};let AC=null,out=null,now=null,want=0;
+function audio(){if(!AC){const K=window.AudioContext||window.webkitAudioContext;if(!K)return;try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){} // son audible même avec le bouton silencieux de l'iPhone
+  AC=new K();out=AC.createGain();out.connect(AC.destination);for(const n in MP3){const b=atob(MP3[n].split(',')[1]),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);BUF[n]=new Promise((ok,no)=>AC.decodeAudioData(u.buffer,ok,no))}
+  const s=AC.createBufferSource();s.buffer=AC.createBuffer(1,1,22050);s.connect(AC.destination);s.start()}
+ if(AC.state!='running')AC.resume().catch(()=>{})}
+for(const e of['touchend','pointerup','click','keydown'])addEventListener(e,audio,{capture:true,passive:true});
+addEventListener('visibilitychange',()=>{if(document.hidden)hush();else if(AC)audio()});
+function hush(){want++;if(now){try{now.s.stop()}catch(e){}now=null}}
+function play(k){hush();if(!S.snd)return;audio();if(!AC)return;const id=want;BUF[k].then(b=>{if(id!=want)return;const s=AC.createBufferSource(),g=AC.createGain();s.buffer=b;g.gain.value=VOL[k];s.connect(g).connect(out);s.start(0,DEB[k]||0);now={s,g,k};s.onended=()=>{if(now&&now.s==s)now=null}}).catch(()=>{});window.__snd=(window.__snd||[]).concat(k)}
+function fade(){want++;if(!now)return;const n=now,t=AC.currentTime;now=null;n.g.gain.setValueAtTime(n.g.gain.value,t);n.g.gain.linearRampToValueAtTime(0,t+.4);n.s.stop(t+.42)}
 let hype=0;const cheer=p=>{hype=p}; // le public s'anime, sans bruit
 
 /* ================= PHYSIQUE ================= */
@@ -641,7 +648,7 @@ const pop=(t,c)=>{const e=$('pop');e.textContent=t;e.style.color=c||'#fff';e.cla
 const setVenue=k=>{if(k!=curVenue)venue(k)};
 const unlocked=k=>topPB()>=COMPS[k].min;
 const icons=()=>{$('bs').innerHTML='<svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/>'+(S.snd?'<path d="M17 9a4 4 0 010 6"/>':'<path d="M17 9l5 6M22 9l-5 6"/>')+'</svg>'};
-$('bs').onclick=()=>{S.snd=!S.snd;save();icons();if(!S.snd){hush();window.speechSynthesis&&speechSynthesis.cancel()}};$('bq').onclick=()=>menu();icons();
+$('bs').onclick=()=>{S.snd=!S.snd;save();icons();if(!S.snd){hush();window.speechSynthesis&&speechSynthesis.cancel()}pop(S.snd?'Son activé':'Son coupé');if(S.snd&&G.m=='ready'&&!G.ann)play('Avantlelancer')};$('bq').onclick=()=>menu();icons();
 
 function reset(){confT=0;conf.visible=false;G.T=0;G.p=0;G.mood=0;trail.visible=false;flag.visible=false;discG.scale.setScalar(1)}
 function menu(){G.m='menu';quiet();hush();reset();$('hud').hidden=true;$('bq').hidden=true;G.team=false;setVenue(S.cur?S.cur.k:S.comp);C=S.cur;medals();turn(0);
@@ -727,11 +734,11 @@ function ranking(ov){const e=$('rk');e.hidden=G.train;if(G.train)return;const r=
 /* --- commentateurs : voix du téléphone + bandeau télé --- */
 let anT=0,anN=0;
 const ORD=['Premier','Deuxième','Troisième','Quatrième','Cinquième','Sixième'];
-function say(list,done){const id=++anN,sy=window.speechSynthesis;let i=0,ended=false;const fin=()=>{if(!ended&&id==anN){ended=true;clearTimeout(anT);done()}};
+function say(list,done){const id=++anN,sy=window.speechSynthesis;let i=0,ended=false,parle=false;const fin=()=>{if(!ended&&id==anN){ended=true;clearTimeout(anT);done()}};
  const est=list.join(' ').length*72+900;
  if(!S.snd||!sy||!window.SpeechSynthesisUtterance){anT=setTimeout(fin,Math.min(2600,est));return}
  try{sy.cancel();const fr=sy.getVoices().filter(v=>/^fr/i.test(v.lang)),A=fr.find(v=>/thomas|paul|henri|male|homme/i.test(v.name)&&!/female/i.test(v.name))||fr[0],B=fr.find(v=>v!=A&&/^fr.?FR/i.test(v.lang))||A;
-  list.forEach((t,k)=>{const u=new SpeechSynthesisUtterance(t);u.lang='fr-FR';const v=k%2?B:A;if(v)u.voice=v;u.rate=1.06;u.pitch=k%2?1.18:.92;u.onend=()=>{if(++i==list.length)fin()};u.onerror=()=>{if(++i==list.length&&id==anN){clearTimeout(anT);anT=setTimeout(fin,1600)}};sy.speak(u);(window.__say=window.__say||[]).push(t)});anT=setTimeout(fin,est+2500)}catch(e){anT=setTimeout(fin,2200)}}
+  list.forEach((t,k)=>{const u=new SpeechSynthesisUtterance(t);u.lang='fr-FR';const v=k%2?B:A;if(v)u.voice=v;u.rate=1.06;u.pitch=k%2?1.18:.92;u.onstart=()=>{parle=true};u.onend=()=>{if(++i==list.length)fin()};u.onerror=()=>{if(++i==list.length&&id==anN){clearTimeout(anT);anT=setTimeout(fin,1600)}};sy.speak(u);(window.__say=window.__say||[]).push(t)});anT=setTimeout(()=>{if(!parle&&id==anN){try{sy.cancel()}catch(e){}anT=setTimeout(fin,700)}else if(id==anN)anT=setTimeout(fin,est+1500)},1500)}catch(e){anT=setTimeout(fin,2200)}}
 function quiet(){anN++;clearTimeout(anT);try{window.speechSynthesis&&speechSynthesis.cancel()}catch(e){}$('ann').hidden=true;G.ann=false}
 function announce(){const n=G.train?(S.two?G.tn++>>1:G.tn++):C.round,last=!G.train&&n==C.tot-1,o=(ORD[n]||'Nouvel')+(last?' et dernier':'')+' essai',L=[];
  if(!n)L.push(G.train?`À l’entraînement aujourd’hui, voici ${cur().n}, pour ${CO[cur().co][1]}.`:`${['Bienvenue au meeting','Bienvenue au '+cn().replace('Championnat','championnat'),'Bienvenue aux championnats du monde','Bienvenue aux Jeux olympiques'][C.k]}. Dans le cercle, pour ${CO[cur().co][1]}, voici ${cur().n} !`,`${o} pour ${cur().n}.`);else L.push(duo()?`${o} pour ${cur().n}.`:o+'.');
@@ -857,7 +864,7 @@ function size(){const w=innerWidth,h=innerHeight;R.setSize(w,h,false);cam.aspect
 addEventListener('resize',()=>{size();if(G.m=='table')table()});size();menu();
 let last=0;function loop(t){requestAnimationFrame(loop);const dt=Math.min(.05,(t-last)/1000||.016);last=t;if(window.__stop)return;step(dt);R.render(scene,cam)}
 requestAnimationFrame(loop);
-window.__g={SND,REC,G,S,step,F,render:()=>R.render(scene,cam),press,release,hero,KEYS,get C(){return C},info:R.info,cam};
+window.__g={get son(){return{ctx:AC&&AC.state,joue:now&&now.k,out,AC}},REC,G,S,step,F,render:()=>R.render(scene,cam),press,release,hero,KEYS,get C(){return C},info:R.info,cam};
 document.fonts&&document.fonts.ready.then(()=>board(COMPS[curVenue].n.toUpperCase(),'DISQUE F'));
 }
 </script>
